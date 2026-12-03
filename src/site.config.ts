@@ -31,17 +31,6 @@ export const SITE = {
   /** Source repository, used for "Suggest an edit" links on articles. */
   repo: 'https://github.com/brainsesh/brainsesh.github.io',
 
-  newsletter: {
-    /** The newsletter keeps the brainsesh name. */
-    name: 'brainsesh',
-    pitch: 'One email when a new piece is out. Paper reviews, engineering notes, and AI in finance and healthcare. No spam, unsubscribe in one click.',
-    /**
-     * Your Buttondown username (buttondown.com/<username>).
-     * Leave empty and the signup form is replaced by an RSS link.
-     */
-    buttondown: 'brainsesh',
-  },
-
   analytics: {
     /** GoatCounter site code (https://<code>.goatcounter.com). Empty = no analytics. */
     goatcounter: '',
@@ -115,5 +104,4 @@ export const POST_TYPE_KEYS = Object.keys(POST_TYPES) as [PostType, ...PostType[
 export const NAV = [
   { href: '/about/', label: 'About Me' },
   { href: '/writing/', label: 'Articles' },
-  { href: '/newsletter/', label: 'Subscribe' },
 ] as const;

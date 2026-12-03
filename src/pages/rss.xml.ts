@@ -3,7 +3,7 @@ import type { APIContext } from 'astro';
 import { SITE, TOPICS } from '../site.config';
 import { getPosts, postUrl } from '../lib/posts';
 
-/** Full-site feed. Buttondown can watch this to email subscribers when a post goes live. */
+/** Full-site RSS feed. */
 export async function GET(context: APIContext) {
   const posts = await getPosts();
   return rss({

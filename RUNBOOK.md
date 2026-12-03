@@ -30,16 +30,7 @@ The current site stays online; this only changes what publishes the next version
 3. Open the **Actions** tab. "Build and deploy" runs again on `main` and the deploy step publishes the site, in about two minutes.
 4. Visit https://brainsesh.github.io. Old article links such as `/docs/dualformer/index.html` forward to their new addresses.
 
-### 3. Create the newsletter on Buttondown
-
-1. Sign up at https://buttondown.com and pick the username **brainsesh**. The signup forms on the site already post to `buttondown.com/brainsesh`.
-   - If that username is taken, use another and change `newsletter.buttondown` in `src/site.config.ts`.
-2. In Buttondown settings, set the newsletter name to **brainsesh**, add a short description, and upload the lightbulb logo if you like.
-3. Test it: subscribe from the live site with a second email address and confirm.
-
-Cost: Buttondown is free up to 100 subscribers. Sending emails automatically from the RSS feed is a paid add-on, so start by sending each email by hand (see [Part 2, step 7](#7-tell-subscribers)).
-
-### 4. Point a custom domain at the site
+### 3. Point a custom domain at the site
 
 Pick a name you will keep for a decade. Your name is the safest choice: `lavanyabasavaraju.com` or `.dev`. Avoid `.ai` unless you want it badly: it costs several times more per year.
 
@@ -65,26 +56,26 @@ Pick a name you will keep for a decade. Your name is the safest choice: `lavanya
 
 GitHub automatically forwards `brainsesh.github.io` to the new domain, so no existing link breaks.
 
-### 5. Register with search engines
+### 4. Register with search engines
 
 1. Google Search Console (https://search.google.com/search-console): add a **Domain** property for your domain and verify it with the TXT record it gives you.
 2. Submit the sitemap: `https://yourdomain.com/sitemap-index.xml`.
 3. Optional: do the same in Bing Webmaster Tools, which can import from Google.
 
-### 6. Optional: privacy-friendly analytics
+### 5. Optional: privacy-friendly analytics
 
 GoatCounter is free for personal sites and sets no cookies.
 
 1. Sign up at https://www.goatcounter.com and choose a code, for example `lavanya`.
 2. Set `analytics.goatcounter: 'lavanya'` in `src/site.config.ts`. Commit and push.
 
-### 7. Finish your profile
+### 6. Finish your profile
 
 - `src/pages/about.astro` has an `EDIT ME` note. Add your current role, background, and any talks or publications.
 - In `src/site.config.ts`, fill in `social.github`, `social.x` or `social.scholar` if you want them shown. Empty values are hidden.
 - Update your LinkedIn "Website" field to the new domain.
 
-### 8. A note on your old profile photo
+### 7. A note on your old profile photo
 
 The photo on the old site (`images/LB_photo.jpg`) still had the phone's GPS location in its metadata. The new site uses a cropped copy with all metadata removed, and the old file is no longer published once this merge is live. The old file still exists in the repository's history. If that matters to you, ask for help rewriting history with `git filter-repo`; it is a one-time, careful operation.
 
@@ -238,25 +229,15 @@ Prefer to check before going live? Push to a branch and open a pull request. The
 
 **Scheduling.** Set `pubDate` to a future date with `draft: false` and push. The site rebuilds every morning and the post appears on its date.
 
-### 7. Tell subscribers
-
-On Buttondown's free plan, send each email by hand. It takes five minutes:
-
-1. Buttondown > **Write**. Subject: the post title.
-2. Body: two or three sentences on why you wrote it (the `tldr` works), then the link.
-3. Send, or schedule it for the same morning.
-
-When the list outgrows the free plan or this becomes a chore, Buttondown's RSS-to-email add-on can watch `https://yourdomain.com/rss.xml` and send automatically.
-
-### 8. Share it
+### 7. Share it
 
 Every post gets a social preview card generated from its title, topic and description, so a plain link on LinkedIn or X looks finished. Check a card at `/og/<slug>.png` on the live site.
 
-### 9. Edit a published post
+### 8. Edit a published post
 
 Edit the Markdown, add or bump `updatedDate`, push. Never rename the folder of a published post: that changes its URL. If you must, add the old path to `redirects` in `astro.config.ts`.
 
-### 10. Projects and reading list
+### 9. Projects and reading list
 
 - **Projects**: add entries to `src/data/projects.yaml`. The Projects page and menu link appear as soon as there is one.
 - **Reading list**: add entries to `src/data/reading.yaml` with a `shelf` (`reading-now`, `queue`, `favorites`, `books`, `newsletters`, `podcasts`). Each shelf shows on the Papers page once it has an entry.
@@ -275,7 +256,7 @@ The site has no server, so there is nothing to patch for security at runtime. Ma
 - [ ] `description` reads well on its own (it is the search snippet)
 - [ ] Tags reuse existing ones (see the list at the bottom of /writing/)
 - [ ] Links open; paper `url` points to the abstract page, not a PDF
-- [ ] Email subscribers; share the link
+- [ ] Share the link
 
 ### Monthly (15 minutes)
 
@@ -301,7 +282,6 @@ The site has no server, so there is nothing to patch for security at runtime. Ma
 
 - [ ] Confirm the domain auto-renews and the payment card is current.
 - [ ] Review the topics: do they still match what you write? Topics live in `src/site.config.ts`.
-- [ ] Back up the newsletter subscriber list (Buttondown > Subscribers > Export).
 
 ---
 
@@ -314,7 +294,6 @@ The site has no server, so there is nothing to patch for security at runtime. Ma
 | Pushed, but the site did not change | Check the Actions tab. If there is no run, Settings > Pages > Source must be "GitHub Actions". If the run is green, hard-refresh the browser. |
 | Post missing from the live site | `draft` is still `true`, or `pubDate` is in the future. |
 | Custom domain shows a certificate warning | HTTPS is still being issued. Wait up to a day, then tick "Enforce HTTPS". Check the DNS records match the table in Part 1. |
-| Newsletter form shows an error page | The Buttondown username in `src/site.config.ts` does not match your account. |
 | Search box is empty in `npm run dev` | Expected. Search is built from the finished site: `npm run build && npm run preview`. |
 | Math shows as raw `$...$` | A `$` was escaped as `\$`, or there is a space right after the opening `$`. |
 
@@ -330,11 +309,11 @@ The site has no server, so there is nothing to patch for security at runtime. Ma
 
 | Path | What |
 | --- | --- |
-| `/` | Home: intro, featured post, latest writing, topics, newsletter |
+| `/` | Home: intro, featured post, latest writing, and topics |
 | `/writing/` and `/writing/<slug>/` | Archive by year; each article |
 | `/topics/<topic>/` and `/tags/<tag>/` | Topic hubs and tag lists |
 | `/papers/` | Paper reviews and talk notes (automatic) plus the reading list |
-| `/projects/`, `/about/`, `/newsletter/`, `/search/` | As named |
+| `/projects/`, `/about/`, `/search/` | As named |
 | `/rss.xml`, `/sitemap-index.xml`, `/robots.txt`, `/llms.txt` | Feeds and files for search engines and AI assistants |
 | `/og/<slug>.png` | Social preview cards |
 | `/docs/<old>/` | Redirects from the old site's article URLs |
@@ -343,13 +322,13 @@ The site has no server, so there is nothing to patch for security at runtime. Ma
 
 ```
 src/
-  site.config.ts        name, URL, links, newsletter, topics, menu
+  site.config.ts        name, URL, links, topics, menu
   content.config.ts     the frontmatter schema for posts, projects, reading list
   content/writing/      one folder per post
   data/                 projects.yaml, reading.yaml
   pages/                one file per route
   layouts/Article.astro the canonical article template
-  components/           header, footer, post list, newsletter form, TOC, source card
+  components/           header, footer, post list, TOC, source card
   plugins/              Markdown extras: callouts, figure captions
   styles/global.css     design tokens: colors, fonts, type scale
   lib/                  post helpers, social card renderer

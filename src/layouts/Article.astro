@@ -11,7 +11,7 @@
  *   7. Body                    (the Markdown)
  *   8. Key takeaways           (takeaways)
  *   9. Tags, cite, edit link
- *  10. Author, newsletter, related posts
+ *  10. Author and related posts
  */
 import 'katex/dist/katex.min.css';
 import { Image } from 'astro:assets';
@@ -19,7 +19,6 @@ import type { MarkdownHeading } from 'astro';
 import Base from './Base.astro';
 import SourceCard from '../components/SourceCard.astro';
 import Toc from '../components/Toc.astro';
-import Newsletter from '../components/Newsletter.astro';
 import PostList from '../components/PostList.astro';
 import portrait from '../assets/lavanya-square.jpg';
 import { SITE, TOPICS, POST_TYPES } from '../site.config';
@@ -178,8 +177,6 @@ const jsonLd = {
             </p>
           </div>
         </section>
-
-        <Newsletter variant="inline" heading={`Liked this? Get the next one by email.`} />
       </div>
     </div>
 

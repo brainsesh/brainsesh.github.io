@@ -1,7 +1,6 @@
 ---
 import Base from '../../layouts/Base.astro';
 import PostList from '../../components/PostList.astro';
-import Newsletter from '../../components/Newsletter.astro';
 import { TOPICS, type TopicKey } from '../../site.config';
 import { getPosts, type Post } from '../../lib/posts';
 
@@ -31,13 +30,10 @@ const t = TOPICS[topic];
           <PostList posts={posts} hideTopic byYear={posts.length > 8} />
         ) : (
           <p class="empty-note">
-            Nothing published here yet. The first pieces are in progress. Subscribe below to get them by email.
+            Nothing published here yet. The first pieces are in progress.
           </p>
         )
       }
-    </div>
-    <div class="nl">
-      <Newsletter />
     </div>
   </div>
 </Base>

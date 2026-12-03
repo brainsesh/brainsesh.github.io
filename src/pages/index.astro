@@ -2,7 +2,6 @@
 import { Image } from 'astro:assets';
 import Base from '../layouts/Base.astro';
 import PostList from '../components/PostList.astro';
-import Newsletter from '../components/Newsletter.astro';
 import portrait from '../assets/lavanya.jpg';
 import { SITE, TOPICS, POST_TYPES, type TopicKey } from '../site.config';
 import { getPosts, postUrl, topicUrl } from '../lib/posts';
@@ -62,7 +61,6 @@ const READ_LABEL = {
         ideas behind modern models, and the engineering that brings them to working systems with paper reviews, practical guides, notes from talks, and my own learnings.
       </p>
       <p class="actions">
-        <a class="button" href="/newsletter/">Subscribe to {SITE.newsletter.name}</a>
         <a class="button button-quiet" href="/about/">About me</a>
       </p>
     </div>
@@ -113,7 +111,7 @@ const READ_LABEL = {
                 <a href={topicUrl(key)}>{label}</a>
               </h3>
               <p>{description}</p>
-              <p class="count">{n > 0 ? plural(n) : 'First pieces are in progress. Subscribe to get them.'}</p>
+              <p class="count">{n > 0 ? plural(n) : 'First pieces are in progress.'}</p>
             </li>
           );
         })
@@ -121,9 +119,6 @@ const READ_LABEL = {
     </ul>
   </section>
 
-  <div class="wrap block">
-    <Newsletter />
-  </div>
 </Base>
 
 <style>
