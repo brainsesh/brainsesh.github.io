@@ -459,6 +459,27 @@ a.tag:hover {
   max-height: 80vh;
   width: auto;
 }
+.prose img[alt^="Timeline of 2026"] {
+  width: calc(100% + 4rem);
+  max-width: calc(100% + 4rem);
+  margin-inline: 0 auto;
+  height: auto;
+  max-height: none;
+}
+.prose img[alt^="Six-stage attack chain"] {
+  width: 160%;
+  max-width: none;
+  margin-inline: 0;
+  height: auto;
+  max-height: none;
+}
+@media (max-width: 760px) {
+  .prose img[alt^="Timeline of 2026"],
+  .prose img[alt^="Six-stage attack chain"] {
+    width: 100%;
+    max-width: 100%;
+  }
+}
 /* Diagrams with transparent backgrounds and dark lines need a light card in dark mode. */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) .prose img {

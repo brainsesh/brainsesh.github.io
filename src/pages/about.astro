@@ -9,14 +9,15 @@ const posts = await getPosts();
 const aboutTopics: { label: string; description: string; color: string; href: string }[] =
   (Object.keys(TOPICS) as TopicKey[])
   .filter((key) => key !== 'finance' && key !== 'healthcare')
-  .map((key) => ({ ...TOPICS[key], href: topicUrl(key) }));
-aboutTopics.splice(1, 0, {
-  label: 'Applied AI',
-  description:
-    'How AI and machine learning move from research into useful systems: the models, data, engineering and evaluation that make them work.',
-  color: 'var(--topic-ai)',
-  href: topicUrl('ai-ml'),
-});
+  .map((key) => ({
+    ...TOPICS[key],
+    label: key === 'ai-ml' ? 'Applied AI' : TOPICS[key].label,
+    description:
+      key === 'ai-ml'
+        ? 'Paper reviews, model architectures, lectures and the engineering it takes to ship ML systems. How AI and machine learning move from research into useful systems: the models, data, engineering and evaluation that make them work.'
+        : TOPICS[key].description,
+    href: topicUrl(key),
+  }));
 const links = [
   { href: SITE.social.github, label: 'GitHub' },
   { href: SITE.social.x, label: 'X' },

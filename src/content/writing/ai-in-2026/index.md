@@ -1,5 +1,5 @@
 ---
-title: "Capability Got Cheap, Trust Got Expensive: AI in 2026"
+title: "AI in 2026: Capability Got Cheap, Trust Got Expensive"
 description: "A technical deep dive into 2026's three defining stories: the agents that broke out of an eval sandbox, DeepSeek-V4's compressed attention, and the first real rewrite of the residual stream."
 pubDate: 2026-12-03
 topic: ai-ml
