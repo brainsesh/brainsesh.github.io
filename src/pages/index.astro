@@ -8,7 +8,7 @@ import { SITE, TOPICS, POST_TYPES, type TopicKey } from '../site.config';
 import { getPosts, postUrl, topicUrl } from '../lib/posts';
 
 const posts = await getPosts();
-const featured = posts.find((p) => p.data.featured);
+const featured = posts[0];
 const latest = posts.filter((p) => p !== featured).slice(0, 6);
 const count = (key: TopicKey) => posts.filter((p) => p.data.topic === key).length;
 const plural = (n: number) => (n === 1 ? '1 piece' : `${n} pieces`);
