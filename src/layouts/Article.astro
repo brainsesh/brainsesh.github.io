@@ -207,6 +207,23 @@ const jsonLd = {
     a.textContent = '#';
     h.prepend(a);
   });
+
+  document
+    .querySelectorAll<HTMLImageElement>(
+      '.prose img[alt^="Timeline of 2026"], .prose img[alt^="Six-stage attack chain"]',
+    )
+    .forEach((image) => {
+      const link = image.closest('a') ?? document.createElement('a');
+      link.href = image.src;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      link.className = 'image-zoom';
+      link.setAttribute('aria-label', `Open full-size image: ${image.alt}`);
+      if (!image.parentElement?.isSameNode(link)) {
+        image.replaceWith(link);
+        link.append(image);
+      }
+    });
 </script>
 
 <style>
