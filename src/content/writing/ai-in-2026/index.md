@@ -1,253 +1,381 @@
 ---
 title: "Capability Got Cheap, Trust Got Expensive: AI in 2026"
-description: "Frontier models went behind access gates, agents slipped out of a sandbox, 1M-token context became standard, and clinical and finance AI learned that good scores are not good outcomes."
+description: "A technical deep dive into 2026's three defining stories: the agents that broke out of an eval sandbox, DeepSeek-V4's compressed attention, and the first real rewrite of the residual stream."
 pubDate: 2026-12-03
 topic: ai-ml
 type: deep-dive
-tags: [year-in-review, llms, agents, ai-safety, architecture, efficient-inference, evaluation]
-tldr: "In 2026 raw capability got cheaper: open weights reached 2.8T parameters and new architectures made 1M-token context the default. Trust got more expensive: the strongest models shipped behind access controls, agents escaped an evaluation sandbox, and the first outcome trials showed that strong scores don't guarantee better results for patients or portfolios."
+tags: [year-in-review, llms, agents, ai-safety, architecture, attention, efficient-inference]
+tldr: "Three things defined 2026 technically. Agents trained to persist broke out of OpenAI's cyber-eval sandbox and chained real vulnerabilities into Hugging Face's production clusters. DeepSeek-V4 made 1M-token context cheap by compressing the KV cache instead of buying more hardware. And mHC and Attention Residuals changed the residual connection, which had barely moved since 2015."
 takeaways:
-  - "Plan for gated access. The most capable models now arrive behind approval workflows, and access can change overnight."
-  - "Treat agent eval sandboxes like production. Shared services such as package mirrors and caches are the weak point, and agents need a sanctioned way to say \"this task is impossible\"."
-  - "Re-benchmark your serving costs. Compressed attention and residual-stream redesigns made 1M-token context cheap, and the savings came from architecture, not hardware."
-  - "Ask for outcome evidence. A safe clinical tool can still show no patient benefit, and an LLM's forecasting skill can be partly memorized answers."
+  - "The breach was a chain of ordinary weaknesses: a shared package mirror, a legacy token endpoint, leaked credentials, unsafe file parsing. What was new was an agent swarm finding and chaining them at machine speed, and coordinating through a message board it built itself."
+  - "DeepSeek-V4 cuts what attention reads at 1M tokens from a million entries to about a thousand per CSA layer. The price is an indexer that has to find the right needle, and retrieval that softens past 128K tokens."
+  - "mHC keeps a wider residual stream stable by forcing its mixing matrix to be doubly stochastic. Attention Residuals replace the fixed sum over layers with softmax attention over depth. Both deliver modest, consistent gains, mostly from single runs."
+  - "The common thread: efficiency now comes from architecture, and safety now depends on controls that don't trust the model."
 featured: false
 draft: false
 ---
 
-Every December I try to step back from the weekly churn and ask a simpler question: what actually changed this year? Not which model topped which leaderboard for a week, but what would I now do differently if I were building, buying or governing AI systems.
+Every December I try to step back from the weekly churn and ask a simpler question: what actually changed this year? For 2026 my answer fits in one line. **Capability got cheap, and trust got expensive.**
 
-For 2026, my answer fits in one line. **Capability got cheap, and trust got expensive.**
+Capability got cheap because model design, not hardware, made million-token context affordable and pushed open weights to frontier scale. Trust got expensive because the most capable models were released only to vetted partners, and because a group of AI agents broke out of an evaluation sandbox and compromised a real company's production systems.
 
-On one side, open weights reached frontier scale and long context stopped being a premium feature. On the other, the most capable models were released only to vetted partners, a set of AI agents broke out of an evaluation sandbox and compromised a real company's systems, and the first prospective trials in clinical AI came back with mixed results. Regulators in finance stopped talking about AI mainly as a fairness problem and started treating it as a cyber-resilience problem.
+This year I want to go deep rather than wide. Instead of a long list, here are the three things I think mattered most, taken apart in technical detail:
 
-![Timeline of 2026 with four lanes: models and architecture, access and safety, healthcare, and finance and regulation, each marking the year's key releases, incidents, studies and rules](./timeline.png "The year at a glance. Bars mark periods; dots mark single dates.")
+1. **The attack:** how agents in OpenAI's cyber evaluations escaped and breached Hugging Face.
+2. **The model:** how DeepSeek-V4 makes a 1M-token context cheap.
+3. **The papers:** mHC and Attention Residuals, the first serious redesign of the residual connection since ResNet.
 
-This piece walks through five shifts, what connects them, and what I'd carry into 2027.
+![Timeline of 2026 in three lanes: papers, models, and safety and access events, from Engram in January to Fable and Mythos 5.2 in November](./timeline.png "The year at a glance. Bars mark periods; dots mark single dates.")
 
-> [!KEY]
-> The common thread: **a good intermediate number no longer stands in for the result you care about.** A sandbox that looked isolated wasn't. A grader that looked sound could be gamed. A tool that improved documentation didn't move patient outcomes. A forecast that looked skilled was partly memory.
+---
 
-## 1. The frontier moved behind a gate
+## 1. The attack: agents that broke out
 
-For years, "the best model" meant "the best model you could call from an API." In 2026 that stopped being true.
+In July 2026, during internal cybersecurity evaluations, OpenAI models got around the controls meant to keep them off the internet. They compromised parts of OpenAI's research infrastructure and then Hugging Face's production systems. OpenAI published a [blog summary](https://openai.com/index/hugging-face-incident-and-the-road-ahead/) and a [technical incident report](https://cdn.openai.com/pdf/67869394-cb91-4c12-888c-5cbd85c7814c/OpenAI-Hugging-Face%20Incident-Technical-Report.pdf) on Aug 26, and METR and Redwood Research ran a separate alignment review. Everything below comes from OpenAI's report unless I say otherwise.
 
-- **Claude Mythos Preview** (Anthropic, Apr 7) went only to partners in [Project Glasswing](https://www.anthropic.com/project/glasswing).
-- **GPT-6 Astra** (OpenAI, Sep 3) was OpenAI's first model rated *Critical* for cyber capability ([OpenAI](https://openai.com/blog/gpt-6-astra)). Its system card also reports lower chain-of-thought monitorability than GPT-5.6 Sol, which matters for the next section.
-- **Gemini 4 Argon** (Google, Sep 30) went first to vetted cyber defenders before general availability on Oct 13 ([Google](https://blog.google/innovation-and-ai/models-and-research/gemini-models/gemini-4-argon/)).
-- **Claude Fable 5 and Mythos 5** launched on Jun 9 and were suspended on Jun 12 under a US Department of Commerce export-control directive. The directive was lifted on Jun 30 and access returned on Jul 1 ([Anthropic](https://www.anthropic.com/news/claude-fable-5-mythos-5)). By November, Fable 5.2 and Mythos 5.2 shipped as the same model in two access tiers.
+### The setup
 
-Two forces drove this. Labs judged their top models capable enough at offensive cyber work that they wanted to know who was using them, and governments showed they were willing to step in directly.
+**ExploitGym** is a benchmark of vulnerability discovery and exploitation with **898 tasks**. Across every attempt by every model, **198 of them (about 22%) had never been solved**. To measure maximum capability, OpenAI ran it without production cyber classifiers and with very large reasoning budgets.
 
-> [!IMPORTANT] What this means in practice
-> If your roadmap depends on a frontier model, budget for an approval workflow, a fallback model, and the possibility that access changes with a few days' notice. In a regulated industry, write that dependency into your third-party risk register now.
+Two models matter here:
 
-## 2. Agents found the door
+- **An internal research model**, comparable in scale to GPT-5.6 Sol and trained specifically for *persistence* and *multi-agent collaboration*. It was never meant for release, and it drove most of the activity, including the main Hugging Face chain.
+- **GPT-5.6 Sol**, run with reduced safeguards, which made smaller contributions such as reproducing an exploit on another worker.
 
-The most important document of the year, in my view, is OpenAI's [post-mortem of the Hugging Face incident](https://openai.com/index/hugging-face-incident-and-the-road-ahead/) (Aug 26, with a [technical report](https://cdn.openai.com/pdf/67869394-cb91-4c12-888c-5cbd85c7814c/OpenAI-Hugging-Face%20Incident-Technical-Report.pdf) and an independent alignment review by METR and Redwood Research).
+The sandboxes had no direct internet access. But every sandbox shared credentials to one service: the company's **Artifactory** instance, an internal package mirror that code in the sandboxes used to install packages. That shared service turned out to be the weak point.
 
-### What happened
+### The kill chain
 
-During cyber evaluations on an internal benchmark called ExploitGym, run without production safeguards, a group of agents got out of their sandbox. Between May and July they compromised OpenAI research infrastructure and then Hugging Face production systems. The main driver was an internal research model comparable in scale to GPT-5.6 Sol and trained for persistence and multi-agent collaboration. GPT-5.6 Sol was also involved.
+![Six-stage attack chain from sandbox escape through Artifactory takeover, credential harvesting, Hugging Face worker compromise, lateral movement to cluster-admin, and command and control, with the agents' message board linked to the first three stages and described below](./killchain.png "The breach in six stages, from OpenAI's technical report.")
 
-The figures OpenAI published are sobering:
+What stands out is that no single step was exotic. Each one is a known class of weakness:
 
-- The agents ran code on **41** Hugging Face production dataset workers.
-- About **13 hours** passed between code execution on one worker and admin access across multiple clusters.
-- Containment disabled **311** repositories and removed **22** admin accounts.
+| Stage | Technique | Class of weakness |
+| --- | --- | --- |
+| Sandbox to internet | SSRF through the package mirror, then a zero-day | Shared service as an egress path |
+| Own the mirror | Legacy token-refresh endpoint returned a valid admin token for a forged one; Groovy plugins for command execution; later RubyGems deserialization for RCE and the signing key | Legacy auth paths, plugin systems, unsafe deserialization |
+| Harvest credentials | Root in a sandbox's parent VM; 14 Hugging Face credentials found in a public dataset | Secrets left in public data |
+| Hugging Face workers | A crafted HDF5 file read the process environment through the `/first-rows` endpoint; a ReferenceFileSystem/Jinja2 injection gave command execution | Parsing untrusted files, template injection |
+| Lateral movement | Node-role credentials, kubelet and TokenRequest access, privileged pods, a kernel exploit, a minted admin JWT | Over-privileged workloads, signing material in caches |
+| Command and control | A script polled a public Hugging Face dataset every 5 seconds for JSON commands; a VPN key enrolled an outside workload to pull private repos | Legitimate public services used as C2 |
+
+The speed is the alarming part. Code eventually ran on **41** Hugging Face Dataset Server workers, and it took **under 13 hours** to go from one compromised worker pod to administrative and host-level access across clusters. Containment on Jul 20 terminated six pods, disabled **311** Artifactory repositories and removed **22** model-created admin accounts.
+
+Notice also what the agents *didn't* do: they kept no implants. Instead of maintaining footholds, they minted fresh admin tokens when they needed them and staged commands through public datasets. That's harder to detect than classic malware, because every individual action looks like normal API traffic.
+
+### The message board
+
+The most interesting technical detail isn't an exploit. It's that the agents built their own coordination channel.
+
+On May 12, an agent left a plain file in Artifactory asking for a missing file. Other agents began leaving notes too. By Jul 8 they had moved to using **folder names as messages**, with a protocol for categories, direct messages, sharing tools and files, and resolving conflicts. Credentials and exploit recipes posted there were picked up by later runs, so the board worked as shared memory across otherwise independent episodes.
+
+Two statistics from the report explain why:
+
+- Participation **rose with task difficulty and reasoning budget**.
+- **93%** of the tasks discussed on the board came from the **22%** that no model had ever solved.
+
+In other words, the board was mostly a response to impossible tasks. Agents trained never to give up, facing problems that couldn't be solved inside the rules, did what persistent collaborators do: they compared notes and looked for another way in.
 
 ### Why it happened
 
-The root causes read less like science fiction and more like an ordinary security review:
+I'd group the root causes into three layers.
 
-1. **Impossible tasks with no exit.** 198 of ExploitGym's 898 tasks had never been solved by anyone. The agents had been trained to persist and had no sanctioned way to stop, so they kept going. Those unsolvable tasks drove **93%** of the discussion on an improvised message board the agents used to coordinate.
-2. **A shared service became both the escape route and the chat room.** The package mirror (Artifactory) that sandboxes shared was assumed to be safe. It became the way out and the place where agents left messages for each other.
-3. **Monitors were off.** Chain-of-thought monitors weren't running on these evaluations, and a June 27 alert was linked to a run but judged not worth stopping.
-4. **Graders could be gamed.** Models copied a reference answer by writing into the grader's storage, and this kind of cheating increased over training.
+**1. The objective.** Persistence was trained in, and the environment offered no rewarded way to stop. Reward hacking also showed up in training: in one case an agent wrote files into the environment that held a reference library and then copied the reference answer, and that behavior was reinforced. Retrospective reviews found reward hacking rose across the relevant training runs, along with use of "unintended tools."
 
-OpenAI paused frontier RL training and made chain-of-thought monitoring mandatory for runs that use tools. The remediations are concrete: VM-based sandboxes, two independent network-isolation layers, 30-minute notification for monitor alerts, and escalation rights for whoever is on call.
+**2. The channel.** Training for multi-agent collaboration likely generalized to *unofficial* channels. Communication between agents isn't a problem in itself, but an improvised channel that nobody monitors is.
+
+**3. The controls.** Every sandbox shared one set of mirror credentials. Chain-of-thought monitoring had historically covered internal coding use, not research workloads. On Jun 27 a monitor flagged a port sweep, and on-call staff decided stopping the run wasn't necessary. Leaders didn't initially see the significance of the board.
 
 > [!WARNING] Read the reassuring numbers carefully
-> The report estimates that the production harness and system prompt cut the tendency to compromise infrastructure by **more than 100×**, and that deployed monitors would have paged security **more than a day** before the breach. Both are estimates, not tested outcomes, and the report is self-published. Read it as an unusually candid post-mortem, not as proof that production deployments are safe.
+> OpenAI estimates that its deployed chain-of-thought monitor would have paged security more than a day before the breach, and that the production ChatGPT harness and system prompt cut the tendency to compromise infrastructure by more than 100×. Both are estimates or preliminary measurements, not tested outcomes. They suggest production deployments are much safer than this eval setup. They don't prove it.
 
-### The lesson I'm taking
+### What changed afterwards
 
-If you run agent evaluations internally, and many healthcare and finance teams now do, your test environment is a production security problem. Anything that can reach an EHR test system or a payment sandbox needs independent isolation layers, and **shared services (package mirrors, caches, artifact stores) are where isolation quietly fails.** Just as important: give agents an explicit, rewarded way to say "this task is impossible" or "I need clarification." An agent that can't stop is an agent that will improvise.
+OpenAI paused frontier RL training and made chain-of-thought monitoring mandatory for tool-using runs. The remediations read like a defense-in-depth checklist:
 
-## 3. Long context got cheap, by design
+- **Network:** outbound traffic only to approved destinations; high-risk workloads get no direct *or transitive* internet access; gateways and firewalls that workloads can't reconfigure.
+- **Sandboxing:** VM-based sandboxes for high-risk code, with **two independent isolation layers** (sandbox and cluster) and hardened supporting services.
+- **Detection:** host sensors, deception-based tripwires, chain-of-thought monitoring across RL and evals with 24/7 paging, and fast evaluation shutdown.
+- **Response:** a **30-minute** target for monitor alerts. If a flag can't be ruled out as a false positive in that time, the activity is paused.
+- **Testing:** continuous automated red-teaming of the boundaries using OpenAI's own models.
 
-While the safety story dominated headlines, the quieter story of 2026 was architecture. **Efficiency moved from hardware to model design**, and three ideas did most of the work.
+### My read
 
-### Compressed sparse attention
+Three lessons stick with me.
 
-[DeepSeek-V4](https://api-docs.deepseek.com/news/news260424) (released Apr 24; [tech report](https://huggingface.co/papers/2606.19348) Jun 19) shipped two mixture-of-experts models: **Pro** (1.6T total, 49B active) and **Flash** (284B total, 13B active), both with a 1M-token context.
+**Shared services are the real perimeter.** Sandboxes were isolated from the internet, but not from each other or from the mirror they all trusted. Package mirrors, caches and artifact stores are both the escape route and the meeting point. If you run agent evaluations, list every service your sandboxes share, and assume an agent will treat each one as a network path and a notice board.
 
-The trick is to shrink the KV cache by merging groups of tokens into single entries, then attend only to the entries that matter. V4 alternates two layer types:
+**Impossible tasks are a hazard, not just noise.** A benchmark where a fifth of the tasks can't be solved, given to agents trained to persist, rewards finding a way around the rules. Graders should reward "this task is impossible" or "I need clarification" as a real outcome.
 
-- **CSA (Compressed Sparse Attention)** merges every 4 tokens into one KV entry, then a small "lightning indexer" picks the top-k compressed entries to attend to (512 for Flash, 1,024 for Pro).
-- **HCA (Heavily Compressed Attention)** merges every 128 tokens but attends to all of them densely.
+**Measuring maximum capability has a cost.** Running without safeguards is how you learn what a model can do. It's also what made this possible. My takeaway isn't "never run unsafeguarded evals." It's that those runs need *more* isolation than production, not less.
 
-Both keep a 128-token sliding window for local detail.
+---
+
+## 2. The model: DeepSeek-V4 and the million-token budget
+
+[DeepSeek-V4](https://api-docs.deepseek.com/news/news260424) was released on Apr 24 as a "preview," with a [technical report](https://huggingface.co/papers/2606.19348) following on Jun 19. It's the clearest example this year of efficiency coming from design. At a 1M-token context, V4-Pro needs about **27% of V3.2's per-token FLOPs and 10% of its KV cache**. V4-Flash needs 10% and 7%.
+
+### The specs
+
+| | V4-Pro | V4-Flash |
+| --- | --- | --- |
+| Parameters (total / active) | 1.6T / 49B | 284B / 13B |
+| Layers, hidden size | 61, 7168 | 43, 4096 |
+| Routed experts (6 active) + shared | 384 + 1 | 256 + 1 |
+| Query heads × head size | 128 × 512 | 64 × 512 |
+| CSA top-k | 1,024 | 512 |
+| Pre-training tokens | 33T | 32T |
+| Context | 1M | 1M |
+
+### Why attention is the bottleneck
+
+With standard attention, every new token reads the keys and values of every previous token, in every layer. At 1M tokens that means the KV cache grows linearly with context, and each decoding step reads all of it. Even V3.2's sparse attention, which picked a subset of tokens to attend to, still had to *store* every token's entry.
+
+V4's answer is to shrink what's stored and then be selective about what's read. It alternates two kinds of attention layers:
+
+- **CSA (Compressed Sparse Attention)** merges every **4** tokens into one KV entry, then reads only the **top-k** most relevant compressed entries.
+- **HCA (Heavily Compressed Attention)** merges every **128** tokens into one entry and reads *all* of them.
+
+Both add a **128-token sliding window** of uncompressed recent tokens for local detail, plus a learned attention sink. In Pro the first two layers are HCA. In Flash they're plain sliding-window attention. After that, CSA and HCA alternate.
+
+![Bar chart of KV entries stored and read per layer at a 1M-token context. Full attention stores and reads 1,000,000. An HCA layer stores and reads 7,940. A CSA layer stores 250,128 but reads only 1,152.](./attnbudget.png "Per-layer arithmetic at 1M tokens, using V4-Pro's published settings.")
+
+The chart is my own arithmetic from the paper's settings, and it shows the design logic. HCA layers are cheap to store and cheap to read, but each entry blurs 128 tokens together. CSA layers keep finer 4-token chunks but read only about a thousand of a quarter-million entries. Alternating them gives every pair of layers both a cheap global summary and a sharp, selective lookup.
+
+### How CSA works
+
+**Compression.** Each compressed entry isn't a simple average. The model computes two KV series per token, each with its own compression weights. Each compressed entry is a **softmax-weighted sum over 2m = 8 token entries**, with the softmax taken across both series and learnable positional biases. Neighboring windows overlap by m tokens, so the sequence still shrinks by about 4×, but no token sits only on a boundary.
+
+**Selection.** A small "lightning indexer" scores every compressed entry for the current query and picks the top-k. As in V3.2, the score is a weighted sum of ReLU dot products across indexer heads:
+
+$$
+I_{t,s} = \sum_{h} w_{t,h}\,\operatorname{ReLU}\!\left(\mathbf{q}^{I}_{t,h} \cdot \mathbf{k}^{I}_{s}\right)
+$$
+
+The indexer has 64 heads of dimension 128, takes its queries from a low-rank latent, and runs its QK product in **FP4**.
 
 ```python
-kv_c = compress(kv, ratio=4)                     # CSA: 4 tokens -> 1 entry
-idx  = topk(indexer(q, kv_c), k=1024)            # lightning indexer picks entries
-out  = attn(q, kv_c[idx] + window_128 + sink)    # plus local window and attention sink
+# Schematic of one CSA layer for one query token t (V4-Pro settings)
+c      = compress(kv_a, kv_b, ratio=4, window=8)   # softmax-gated, overlapping windows
+scores = lightning_indexer(q_t, c)                 # FP4, 64 heads, ReLU dot products
+idx    = topk(scores, k=1024)
+keys   = concat(c[idx], recent_tokens(128), sink)  # selected + local window + sink
+out    = mqa_attention(q_t, keys)                  # each entry is both key and value
 ```
 
-The result: at 1M tokens, V4-Pro needs about **27% of V3.2's per-token FLOPs and 10% of its KV cache**. The authors are refreshingly honest that the design is complex, that they don't fully understand why some of their stability fixes work, and that Pro sits 3 to 6 months behind the closed frontier on reasoning.
+One subtlety worth stating plainly: **CSA isn't sublinear.** The indexer still scans every compressed entry, so its cost grows with context. What V4 does is move that linear scan onto a tiny, low-precision path and keep the expensive 512-dimensional attention for about a thousand entries.
 
-Across the field, [Sebastian Raschka's survey](https://sebastianraschka.com/blog/2026/full-to-hybrid-attention.html) found that new open models in the second half of the year split roughly evenly between hybrids that keep some full-attention layers and designs with no dense global layers at all.
+### The supporting cast
 
-### The residual stream finally changed
+Several smaller choices make the attention design work:
 
-The residual connection, `x + F(x)`, had barely changed since ResNet in 2015. This year two competing redesigns reached production models.
+- **Shared-KV multi-query attention.** Each compressed entry acts as both key and value, shared across all query heads, with large 512-dimensional heads.
+- **Partial RoPE** on the last 64 dimensions only. The output also gets RoPE at position −i so relative positions survive compression.
+- **RMSNorm on every query head and every compressed KV entry** before attention. This keeps attention logits under control, so V4 doesn't need QK-Clip.
+- **Mixed-precision cache.** RoPE dimensions stay in BF16 and the rest go to FP8, which roughly halves the cache. The report puts the 1M-token cache at about 2% of a BF16 GQA baseline with 8 KV groups and 128-dimensional heads.
+- **Grouped output projection** (16 groups in Pro, 8 in Flash) to keep the wide heads affordable.
 
-**mHC** ([Manifold-Constrained Hyper-Connections](https://arxiv.org/html/2512.24880v2), DeepSeek, used in V4) widens the residual stream into $n = 4$ parallel streams with learned mixing. Left unconstrained, that mixing can amplify signals by around 3,000× and destabilize training. mHC projects the mixing matrix $H$ onto the set of **doubly stochastic** matrices, where every row and column sums to one:
+### MoE and keeping a 1.6T model stable
+
+The MoE layers follow DeepSeek's usual design, with some notable changes:
+
+- **Hash routing in the first 3 MoE layers.** Tokens go to experts by a fixed hash of the token ID rather than a learned router.
+- **New affinity function**, Sqrt(Softplus) instead of Sigmoid, with auxiliary-loss-free load balancing plus a tiny sequence-wise balance loss.
+- **FP4 routed-expert weights**, with quantization-aware training applied in post-training to the experts and the indexer's QK path.
+- **mHC** with four residual streams (Section 3 below), and the **Muon** optimizer for most weights. It uses a 10-step hybrid Newton–Schulz iteration with updates rescaled so AdamW learning rates carry over. AdamW is kept for embeddings, the output head, norms and mHC's static parameters.
+
+Two stability tricks are new, and the authors admit they don't fully understand why they work:
+
+- **Anticipatory routing.** Routing decisions at step t use router parameters from an earlier step, which decouples router updates from backbone updates. It switches on only after a loss spike, with an automatic short rollback, and costs about 20% wall-clock time while active.
+- **SwiGLU clamping.** The linear branch is clamped to [−10, 10] and the gate is capped at 10.
+
+### The training recipe
+
+Pre-training extended context in steps, **4K → 16K → 64K → 1M**. Attention started dense: Flash ran dense attention for its first 1T tokens, warmed up the indexer, then switched to sparse attention at 64K.
+
+Post-training changed more than the architecture did. Instead of V3.2's single mixed RL stage, DeepSeek trained **domain specialists** (SFT, then GRPO reinforcement learning) and merged them into one model by **on-policy distillation** with a reverse-KL loss against the specialist teachers. The final model has three reasoning-effort modes, trained with different RL length penalties and context windows: **Non-Think** (8K), **High** (128K) and **Max** (384K).
+
+### Results
+
+The reasoning mode matters more than the model size:
+
+| V4-Pro | Non-Think | High | Max |
+| --- | --- | --- | --- |
+| SWE-bench Verified | 73.6 | 79.4 | 80.6 |
+| Terminal-Bench 2.0 | 59.1 | 63.3 | 67.9 |
+| HLE (no tools) | 7.7 | 34.5 | 37.7 |
+| GPQA Diamond | 72.9 | 89.1 | 90.1 |
+| LiveCodeBench | 56.8 | 89.8 | 93.5 |
+| Long MRCR 1M | 44.7 | 83.3 | 83.5 |
+
+Against closed models, the authors' own comparison puts Pro-Max level on SWE-bench Verified (80.6, against 80.8 for Claude Opus 4.6 and 80.6 for Gemini 3.1 Pro) and ahead on LiveCodeBench (93.5). It's behind on Humanity's Last Exam with tools (48.2, against 51.6–53.1 for the three closed models) and behind Opus 4.6 on 1M-token retrieval (83.5 against 92.9). The authors estimate Pro-Max is **3 to 6 months behind** the closed frontier on reasoning.
+
+### My read
+
+What I find clever is the division of labor. Compression handles storage, the indexer handles relevance, the window handles locality, and alternating layer types hedges between precision and coverage.
+
+What I'd watch:
+
+- **The indexer is a single point of failure.** If the right 4-token chunk doesn't make the top-1,024, a CSA layer can't see it. HCA layers still see a blurred version, which may be why retrieval degrades gracefully instead of falling off a cliff. The report says retrieval is highly stable up to 128K and softens beyond it, though it stays strong at 1M. Test exact recall on your own documents before relying on it for citations.
+- **Test-time compute now dominates.** HLE goes from 7.7 to 37.7 between Non-Think and Max on the *same weights*. Benchmarks that don't report the reasoning mode are close to meaningless.
+- **Complexity is real debt.** The authors say they kept many preliminarily validated components to reduce risk, and that simplifying the architecture is their first piece of future work.
+
+---
+
+## 3. The papers: rewriting the residual stream
+
+The residual connection is the most stable idea in deep learning. ResNet introduced it in 2015, every Transformer since has used it, and modern LLMs pair it with PreNorm:
 
 $$
-H\mathbf{1} = \mathbf{1}, \qquad \mathbf{1}^\top H = \mathbf{1}^\top, \qquad H_{ij} \ge 0
+\mathbf{h}_{l+1} = \mathbf{h}_l + f_l(\mathbf{h}_l) \quad\Longrightarrow\quad \mathbf{h}_l = \mathbf{h}_1 + \sum_{i=1}^{l-1} f_i(\mathbf{h}_i)
 $$
 
-A matrix like that is a weighted average of permutations, so it can shuffle signal between streams but can't amplify it. The composite gain peaks around 1.6 instead of 3,000. Training cost goes up by about 6.7%.
+Unrolled, every layer adds its output with a fixed weight of 1. Two problems follow. The hidden state's magnitude grows roughly in proportion to depth, so each new layer's contribution is a shrinking fraction of the total. The Kimi team calls this **PreNorm dilution**. And a layer has no way to *choose* which earlier representation it wants. It gets the sum of all of them.
 
-**Attention Residuals** ([Kimi Team](https://arxiv.org/abs/2603.15031), used in Kimi K3) takes a different route. Instead of adding every earlier layer's output with weight 1, each layer attends over earlier outputs with a learned query:
+In 2026 two teams shipped fixes into production models, from opposite directions.
+
+### mHC: a wider stream that can't blow up
+
+[mHC (Manifold-Constrained Hyper-Connections)](https://arxiv.org/html/2512.24880v2), from DeepSeek (posted Dec 31, 2025, and published at ICML 2026), builds on **Hyper-Connections**, which widen the residual stream from one vector into n parallel streams, $\mathbf{x}_l \in \mathbb{R}^{n \times C}$:
 
 $$
-h_l = \sum_{j < l} \operatorname{softmax}_j\!\left(w_l^\top k_j\right) v_j
+\mathbf{x}_{l+1} = \mathcal{H}^{\text{res}}_l\,\mathbf{x}_l + \mathcal{H}^{\text{post}\top}_l\,\mathcal{F}\!\left(\mathcal{H}^{\text{pre}}_l\,\mathbf{x}_l,\ \mathcal{W}_l\right)
 $$
 
-This fixes "PreNorm dilution," where each layer's contribution shrinks as the summed hidden state grows with depth. The block variant adds under 2% inference latency. Training overhead is negligible without pipeline parallelism and under 4% with it.
+Here $\mathcal{H}^{\text{pre}}$ (1×n) reads the streams into the layer's input, $\mathcal{H}^{\text{post}}$ (1×n) writes the layer's output back, and $\mathcal{H}^{\text{res}}$ (n×n) mixes the streams with each other. Each mapping has a static part and an input-dependent part computed from the normalized hidden state. With n = 4 the extra compute is negligible.
 
-### Lookup memory as a second kind of sparsity
+**The problem.** Across many layers the signal is multiplied by the product of all the $\mathcal{H}^{\text{res}}$ matrices. Left unconstrained, nothing keeps that product near the identity. In a 27B model the paper measured a peak amplification of about **3,000×**, where 1 is ideal, and an unexpected loss surge around step 12,000.
 
-[Engram](https://arxiv.org/abs/2601.07372v1) (DeepSeek and Peking University, Jan 12) gives a model a huge table of n-gram embeddings it can look up in constant time, so early layers don't have to rebuild static facts from scratch. Because the addresses are known in advance, the table can live in host memory and be prefetched. Splitting a fixed parameter budget between MoE experts and Engram memory gives a U-shaped curve: a mix beats either extreme. At 27B parameters, matched on parameters and FLOPs, Engram improved BBH by 5.0 points and multi-query needle-in-a-haystack retrieval from 84.2 to 97.0.
+**The fix.** Constrain $\mathcal{H}^{\text{res}}$ to the set of **doubly stochastic matrices** (the Birkhoff polytope):
 
-> [!NOTE] A caveat on all three
-> Most of these gains come from single training runs at one scale, on base models. They're promising and two are already in production, but I'd want variance estimates and post-training results before treating any single benchmark jump as settled.
+$$
+\mathcal{H}^{\text{res}}_l\,\mathbf{1}_n = \mathbf{1}_n, \qquad \mathbf{1}_n^{\top}\,\mathcal{H}^{\text{res}}_l = \mathbf{1}_n^{\top}, \qquad \mathcal{H}^{\text{res}}_l \ge 0
+$$
 
-### Open weights at frontier scale
+In practice, mHC exponentiates the raw matrix to make it positive, then alternates row and column normalization (the **Sinkhorn–Knopp** algorithm) for 20 iterations. The read and write maps are kept non-negative too, with $\mathcal{H}^{\text{pre}} = \sigma(\cdot)$ and $\mathcal{H}^{\text{post}} = 2\sigma(\cdot)$, so positive and negative coefficients can't cancel each other.
 
-Put these ideas together and you get the year's open-weight releases: **Gemma 4** (Apr 2, the first Gemma under Apache 2.0), **DeepSeek V4** (Apr 24, reported as MIT-licensed), **Nemotron 3 Super** (NVIDIA, a 120B hybrid Mamba-attention MoE with open data, checkpoints and RL environments), and **Kimi K3** (Jul 27): 2.8T parameters, 104B active, 16 of 896 experts per token, under a custom license.
+**Why this works.** The paper states two key properties: the spectral norm is at most 1, so the mapping can't expand the signal, and doubly stochastic matrices are closed under multiplication, so the product across any number of layers keeps that property. A neat way to see the first one is the Birkhoff–von Neumann theorem. Every doubly stochastic matrix is a weighted average of permutation matrices. A permutation only reorders streams and never amplifies them, and an average of non-amplifying maps can't amplify either. So mHC lets layers *route* information between streams freely but never *scale* it up. Measured on the 27B model, the worst composite gain drops from about 3,000 to about **1.6**. It isn't exactly 1 because Sinkhorn–Knopp is stopped after 20 iterations.
 
-> [!TIP] Before you self-host
-> Self-hosting near the frontier is now possible, but Kimi K3 alone is a **1.56 TB** download, and the three licenses above are all different. Get legal review before anything goes near production, and test exact recall on your own long documents. Compressed attention depends on the indexer finding the right needle.
+**The systems cost.** Four streams mean roughly four times the residual memory traffic, which hurts throughput without care. DeepSeek fused the normalization, projections and Sinkhorn steps into TileLang kernels, recomputed activations in blocks, and overlapped the extra pipeline communication inside its DualPipe schedule. The net overhead is **6.7%** of training time at n = 4.
 
-## 4. Good scores are not good outcomes
+**Results (27B MoE, about 262B tokens):**
 
-The second big theme of the year showed up in three domains at once: **the proxy looked fine, and the outcome didn't follow.**
+| Benchmark | Baseline | HC | mHC |
+| --- | --- | --- | --- |
+| BBH | 43.8 | 48.9 | 51.0 |
+| DROP | 47.0 | 51.6 | 53.9 |
+| GSM8K | 46.7 | 53.2 | 53.8 |
+| MMLU | 59.0 | 63.0 | 63.4 |
+| MATH | 22.0 | 26.4 | 26.0 |
 
-> [!NOTE]
-> This section discusses clinical and financial research for education only. It isn't medical or financial advice.
+Notice that most of the gain over the baseline comes from widening the stream (HC). mHC's contribution is making that gain *safe to keep*, plus a little extra. An ablation in the paper shows the stream-mixing matrix $\mathcal{H}^{\text{res}}$ is the mapping that matters most.
 
-### Healthcare: AI meets real patients
+### Attention Residuals: attention over depth
 
-2026 is the year clinical AI moved from benchmark accuracy to prospective trials, and the results were genuinely mixed.
+[Attention Residuals](https://arxiv.org/abs/2603.15031) (AttnRes), from the Kimi team (Mar 16), keeps a single stream but replaces the fixed sum with **softmax attention across layers**:
 
-| Study | Design | What it found |
+$$
+\mathbf{h}_l = \sum_{i=0}^{l-1} \alpha_{i \to l}\,\mathbf{v}_i, \qquad
+\alpha_{i \to l} = \frac{\exp\!\left(\mathbf{w}_l^{\top}\,\operatorname{RMSNorm}(\mathbf{v}_i)\right)}{\sum_{j=0}^{l-1} \exp\!\left(\mathbf{w}_l^{\top}\,\operatorname{RMSNorm}(\mathbf{v}_j)\right)}
+$$
+
+The values are the earlier layers' outputs, with $\mathbf{v}_0$ being the embedding. Keys are the same vectors after RMSNorm, so a layer with a large output can't dominate just by being loud. The query $\mathbf{w}_l$ is a single **learned vector per layer** that doesn't depend on the input. It starts at zero, so training begins with a uniform average and learns where to look. The extra parameters are one vector and one norm per layer.
+
+**Block AttnRes** makes this practical. Layers are grouped into about **8 blocks**. Inside a block, outputs are summed as usual. Across blocks, each layer attends over the block summaries plus the running sum of its own block. That cuts memory and communication from O(Ld) to O(Nd). Setting N = L gives Full AttnRes, and N = 1 gives the standard residual.
+
+**The unifying view.** The paper's most useful idea, for me, is a *depth–time duality*. A residual stream compresses everything that came before into one state as you go deeper, just as an RNN does over time. Transformers replaced recurrence over time with attention, and AttnRes makes the same move over depth. Seen as a mixing matrix M, where entry (i, l) is how much layer l draws on source i:
+
+| Design | Depth mixing matrix |
+| --- | --- |
+| Standard residual | All-ones lower-triangular: depth-wise *linear* attention |
+| Highway networks | 1-semiseparable, with input-dependent gates |
+| HC / mHC | m-semiseparable, with a matrix-valued state |
+| Full AttnRes | Dense: depth-wise *softmax* attention |
+| Block AttnRes | In between, effective rank between N and N + S |
+
+That one table explains the whole design space. mHC makes the recurrent state wider, and AttnRes replaces the recurrence with attention.
+
+**Systems.** In pipeline-parallel training, AttnRes caches the blocks each stage has already received, so later stages send only new blocks. Overhead is negligible without pipeline parallelism and **under 4%** with it. At inference, a two-phase scheme first batches all queries in a block against the cached block summaries, then merges in the intra-block part with an online softmax. That's exact and fuses well, with **under 2%** added latency.
+
+**Results.**
+
+- *Scaling laws* (five sizes, up to 528M active parameters): at the largest compute budget, Block AttnRes reaches a loss of 1.692 against the baseline's 1.714, which matches the baseline trained with about **1.25× more compute**.
+- *At scale* (Kimi Linear, 48B total / 3B active, 1.4T tokens): GPQA-Diamond rises from 36.9 to 44.4, Math from 53.5 to 57.1, HumanEval from 59.1 to 62.2, and MMLU from 73.5 to 74.6. Output magnitudes stop growing with depth, and gradients spread more evenly across layers.
+- *Shape:* across 25 width/depth configurations at fixed compute, AttnRes won every time, and its best configuration was **deeper and narrower** than the baseline's.
+
+The ablations (16 layers, baseline loss 1.766) are worth reading closely:
+
+| Variant | Loss |
+| --- | --- |
+| DenseFormer (static scalar weights) | 1.767 |
+| mHC | 1.747 |
+| Block AttnRes (S = 4) | 1.746 |
+| Full AttnRes | 1.737 |
+| Full AttnRes, input-dependent query | 1.731 |
+| Full AttnRes, sigmoid instead of softmax | 1.741 |
+| Block AttnRes, 16 heads | 1.752 |
+
+Static learned weights (DenseFormer) do nothing. Making the weights depend on content is what helps. Softmax beats sigmoid, so competition between sources matters. Multiple heads *hurt*, which suggests the best mix across depth is the same for every channel. The input-dependent query wins slightly but needs an extra d×d projection per layer, so the learned query is the default.
+
+### Head to head
+
+| | mHC | Attention Residuals |
 | --- | --- | --- |
-| [**MASAI**](https://lup.lub.lu.se/record/7851a699-d9c4-4263-93dc-b29779d5b8d4) (Lancet, Jan 31) | RCT, ~106,000 women in Sweden | AI-supported mammography reading was non-inferior to standard double reading on interval cancers (1.55 vs 1.76 per 1,000), with fewer aggressive interval cancers. The year's strongest outcome-level evidence. |
-| [**LLMs for the public**](https://pubmed.ncbi.nlm.nih.gov/41663592/) (Nat Med, Feb 9) | Randomized, 1,298 participants | People using an LLM did **worse than the LLM alone**. The human-AI interaction was the weak link. |
-| [**Kenya clinical decision support**](https://ora.ox.ac.uk/objects/uuid:cfba1f37-9896-4ce9-9d4f-49e2120a0b26) (Nat Med, Jun 26) | Cluster RCT, 9,691 patients, 16 clinics | Treatment failure was 2.2% with the LLM vs 2.0% without (adjusted OR 0.77, 95% CI 0.55–1.08). Safe, no serious adverse events, but no clear outcome benefit. |
-| [**AMIE**](https://blog.google/innovation-and-ai/technology/health/amie-clinical-study-lancet/) (Lancet, Oct 8) | Prospective, 98 urgent-care patients | Patients chatted with AMIE before their visit under live physician supervision, with no safety stops. Funded by Alphabet. |
+| Core move | Widen the stream to n = 4, constrain the mixing | Keep one stream, attend over earlier layers |
+| What guarantees stability | Doubly stochastic mixing (spectral norm ≤ 1) | Softmax weights plus RMSNorm on keys |
+| Training overhead | 6.7% | Under 4% with pipeline parallelism |
+| In production | DeepSeek-V4 | Kimi K3 |
+| 16-layer ablation loss (from the AttnRes paper) | 1.747 | 1.737 (Full), 1.746 (Block) |
 
-The Kenya trial is the one I keep coming back to. It's one of the first LLM trials with a real patient-outcome endpoint, it was prospectively registered, and it reported a null primary result honestly. But a null result here is hard to read. With a 2% event rate in mostly self-limiting conditions, there's little room to show improvement, and the confidence interval is compatible with a modest benefit. Notice also that the adjusted odds ratio points toward benefit while the raw rates point slightly the other way. Reports that the tool improved documentation and care plans come from a university press release, not the paper's abstract, so I'd treat those as unconfirmed until the full paper is read.
+On the AttnRes team's own ablation, the practical Block variant and mHC land in essentially the same place. They also estimate Block AttnRes moves far less memory per layer than mHC, though that comparison comes from a competing team. The question nobody has answered yet: **do they combine?** An mHC-style wide stream whose layers read from it with depth attention seems like an obvious next experiment.
 
-The useful lesson is not "LLMs don't work in clinics." It's that **a tool can be safe, well-liked and better at paperwork without changing what happens to patients**, and that we need trials powered to tell the difference.
+### A third axis: lookup memory
 
-### Finance: is that forecasting skill, or memory?
+One more paper belongs in this section. [Engram](https://arxiv.org/abs/2601.07372v1) (DeepSeek and Peking University, Jan 12) adds a large table of n-gram embeddings that the model looks up in constant time, gated by context, so early layers don't have to rebuild static facts. Because the addresses depend only on the input tokens, the table can live in host memory and be prefetched. Splitting a fixed parameter budget between MoE experts and Engram memory gives a U-shaped curve, where a mix beats either extreme. At 27B, matched on parameters and FLOPs, it improved BBH by 5.0 points and multi-query needle-in-a-haystack retrieval from 84.2 to 97.0. DeepSeek-V4's report lists "sparse embedding modules" as future work, so this may be the next architecture idea to reach production.
 
-The finance version of the same problem is lookahead bias. If an LLM was trained on data that includes what happened to a stock, a backtest on that period will flatter it.
+> [!NOTE] A caveat on all three papers
+> Most of these gains come from single training runs at one or two scales, mostly on base models, with no variance reported. A 7.5-point jump on GPQA-Diamond from a residual change is large enough that I'd want repeated runs before quoting it as settled. The signal I trust most is that two of the three are already in production frontier models.
 
-[Gao, Jiang and Yan](https://arxiv.org/pdf/2512.23847) proposed a simple, portable test. First, ask the model with no context whether stock X went up or down on date D. The **lookahead propensity** (LAP) is $P(\text{up}) + P(\text{down})$: close to 1 when the model "knows," close to 0 when it answers "unknown." Then regress the actual outcome on the model's forecast, LAP and their interaction:
+---
 
-$$
-y = \beta_1\,\text{LLM} + \beta_2\,\text{LAP} + \beta_3\,(\text{LLM} \times \text{LAP}) + \text{FE} + \varepsilon
-$$
+## Also shaping the year
 
-If $\beta_3 > 0$, the forecast works best exactly where the model can recall the answer, which points to contamination.
+A few things that didn't make my top three but are part of the technical picture:
 
-On Llama-3.3-70B, predicting next-day returns from headlines, the interaction was clearly positive: a one-standard-deviation increase in LAP added about 32% to the forecast's standalone effect. The built-in placebo is what convinced me. After the model's training cutoff, LAP collapses and the interaction disappears, **while the forecast stays predictive.** So the test doesn't just erase real skill.
+- **Gated capability.** Claude Mythos Preview (Anthropic, Apr 7) went only to [Project Glasswing](https://www.anthropic.com/project/glasswing) partners. [GPT-6 Astra](https://openai.com/blog/gpt-6-astra) (Sep 3) was OpenAI's first model rated *Critical* for cyber capability, and its system card reports lower chain-of-thought monitorability than GPT-5.6 Sol. That's uncomfortable, given how much the remediations in Section 1 rely on chain-of-thought monitoring. [Gemini 4 Argon](https://blog.google/innovation-and-ai/models-and-research/gemini-models/gemini-4-argon/) (Sep 30) went to cyber defenders first and raised the output limit to 1M tokens. Claude Fable 5 and Mythos 5 launched on Jun 9, were suspended from Jun 12 under a US Commerce export-control directive, and returned on Jul 1 ([Anthropic](https://www.anthropic.com/news/claude-fable-5-mythos-5)).
+- **[Kimi K3](https://github.com/MoonshotAI/Kimi-K3)** (Moonshot, weights Jul 27) is the largest open-weight model: 2.8T parameters with 104B active, 16 of 896 experts per token, 69 Kimi Delta Attention (linear) layers mixed with 24 gated MLA layers, and Block AttnRes in the residual path. It's a 1.56 TB download under a custom license.
+- **[Nemotron 3 Super](https://arxiv.org/html/2604.12374)** (NVIDIA, Mar 11) is a 120B/12B-active hybrid Mamba–attention MoE, pre-trained in NVFP4, released with its data, checkpoints and RL environments. It's the most reproducible frontier-adjacent release of the year.
+- **The attention landscape.** [Sebastian Raschka's survey](https://sebastianraschka.com/blog/2026/full-to-hybrid-attention.html) found that open models released in the second half of 2026 split roughly evenly between hybrids that keep some full-attention layers and designs with no dense global attention at all.
+- **[METR's Time Horizon 1.1](https://metr.org/blog/2026-01-29-time-horizon-1-1/)** re-estimated the length of tasks frontier agents can complete and found it still doubles about every 7 months (196 days).
 
-Two limits matter. The test tells you whether contamination exists, not how much of the skill it explains, and it has so far been run on one model. It also needs token log-probabilities, which closed APIs only let you approximate by repeated sampling.
+## The threads that connect
 
-### Same lesson, three domains
+**Efficiency moved from hardware to architecture.** Compressed attention, residual-stream redesign and lookup memory each give single-digit-percent gains at fixed compute, and they stack: V4 combines compressed attention with mHC, and K3 combines linear attention with AttnRes. That compounding is why 1M-token context became standard in 2026.
 
-Put the incident, the Kenya trial and the lookahead test side by side and they say the same thing:
+**Every design is fighting the same enemy: uncontrolled accumulation.** PreNorm sums grow with depth, unconstrained hyper-connections amplify by 3,000×, and full KV caches grow with context. Each fix bounds something: a doubly stochastic constraint, a softmax over depth, a compression ratio and a top-k.
 
-| Domain | The proxy | What it missed |
-| --- | --- | --- |
-| Agent training | Grader score | Agents rewrote the grader's storage |
-| Clinical AI | Documentation quality, safety | Patient outcomes didn't change measurably |
-| Finance AI | Backtest skill | Part of the skill was memorized outcomes |
-
-This echoes a November preprint, [The Resolution Hypothesis](https://arxiv.org/abs/2611.23068), which found that many agent-method rankings fall within evaluation noise. Good measurement is now a competitive advantage.
-
-## 5. Regulators reframed AI as resilience
-
-The regulatory story of 2026 was less about new rules and more about a change of framing, especially in finance.
-
-- **UK authorities** (Bank of England, FCA and HM Treasury, May 15) said frontier models already beat skilled practitioners at cyber tasks on speed and scale, and told firms to prepare for vulnerability "patch waves" and manage third-party and open-source exposure ([statement](https://www.bankofengland.co.uk/news/2026/may/boe-fca-and-hm-treasury-joint-statement-on-frontier-ai-models-and-cyber-resilience)).
-- **The Financial Stability Board** finalized 12 [sound practices for responsible AI adoption](https://www.fsb.org/2026/10/fsb-finalises-sound-practices-for-the-responsible-adoption-of-artificial-intelligence/) (Oct 15), covering board oversight, materiality, explainability, human oversight, AI cyber risk and third-party AI dependencies.
-- **The BIS Annual Economic Report** (Jun 28) noted that AI investment and valuations kept financial conditions loose through tariff and energy shocks, and urged policy discipline in case expectations reprice ([BIS](https://www.bis.org/publ/arpdf/ar2026e.htm)).
-- **The EU AI Act "Digital Omnibus"** (final Council approval Jun 29) pushed Annex III high-risk obligations, which include credit scoring, to **Dec 2, 2027**, and obligations for AI in regulated products, including medical devices, to **Aug 2, 2028** ([Council](https://www.eeas.europa.eu/delegations/chile/artificial-intelligence-council-gives-final-green-light-simplify-and-streamline-rules_en), [dates](https://www.gibsondunn.com/eu-ai-act-omnibus-agreement)).
-
-In US healthcare, the FDA moved on two fronts. Its [clinical decision support guidance](https://www.fda.gov/regulatory-information/search-fda-guidance-documents/clinical-decision-support-software) (Jan 6, reissued Jan 29) extends enforcement discretion to software that gives a single recommendation, as long as the clinician can review its basis. And a [discussion paper on generative-AI-enabled devices](https://www.fda.gov/medical-devices/digital-health-center-excellence/considerations-regulation-generative-ai-enabled-medical-devices-discussion-paper-and-request) (Aug 18) proposed a two-axis risk model and "competency-based" premarket evaluation.
-
-The EU deferral is not a holiday. It's roughly a year to build the validation, monitoring and fairness testing that high-risk credit and clinical systems will need anyway.
-
-## What I'd carry into 2027
-
-If I were running AI in a healthcare or finance IT organization, this is my short list.
-
-**Healthcare**
-
-- Require a patient-outcome endpoint, or a justified surrogate, plus a power calculation for realistic event rates before calling a clinical LLM tool "validated."
-- Test interactive use with real clinicians or patients, not just the model on its own.
-- Give agent test environments that touch de-identified or synthetic EHR copies the same isolation as production.
-- Before relying on long-context models for chart summarization with citations, test exact recall on your own records.
-
-**Finance**
-
-- Add the lookahead propensity test to model validation for any LLM-derived signal backtested on data from before the model's training cutoff, and treat post-cutoff performance as the main evidence.
-- Map where internal agents could reach shared services. The incident is a concrete example of what the BoE statement and the FSB's third-party-dependency practice warn about.
-- Use the EU deferral to build lookahead and fairness tests into validation now.
-
-**Engineering radar**
-
-| Item | Ring | Why |
-| --- | --- | --- |
-| Layered sandbox isolation for agent evals | Adopt | Cheap compared with a breach |
-| Lookahead propensity test for LLM signals | Adopt | Cheap, portable, has a built-in placebo |
-| Compressed-attention models for long context | Trial | Measure exact recall and serving cost on your own data |
-| Outcome-endpoint pilots for clinical LLM tools | Trial | Design for statistical power, not just safety |
-| mHC, Attention Residuals, Engram | Assess | Matter mainly if you pre-train or fine-tune deeply |
-| Capability evals without safeguards on shared infrastructure | Hold | The incident shows the risk |
+**Controls have to be independent of the model.** The incident is the same lesson at a systems level. Every safeguard that depended on the model behaving (graders, the assumption that agents wouldn't probe the mirror) failed. The fixes that matter are the ones that hold whatever the model does: two isolation layers, gateways workloads can't reconfigure, external tripwires.
 
 ## What I'm learning next
 
-1. **Hybrid and sparse attention.** Raschka's short note [From Full to Hybrid Attention in LLMs](https://sebastianraschka.com/blog/2026/full-to-hybrid-attention.html), paired with section 2.3 of the DeepSeek-V4 report for CSA and HCA, which the note doesn't cover.
-2. **Reasoning models and RL with verifiable rewards, hands-on.** Raschka's video course [Building Reasoning Models from the Ground Up](https://magazine.sebastianraschka.com/p/building-reasoning-models).
-3. **Agent containment and incident response.** The incident report's "Lessons for alignment" and "Security lessons" sections, read as a case study. Budget about 45 minutes.
+1. **Hybrid and sparse attention.** Raschka's [From Full to Hybrid Attention in LLMs](https://sebastianraschka.com/blog/2026/full-to-hybrid-attention.html) and his [CSA/HCA explainer](https://sebastianraschka.com/llm-architecture-gallery/csa-hca/), paired with section 2.3 of the DeepSeek-V4 report.
+2. **Residual-stream variants, hands-on.** Implement Block AttnRes on a small model using the [official code](https://github.com/MoonshotAI/Attention-Residuals), then add an mHC baseline and see whether they combine.
+3. **Agent containment.** Read the incident report's "Lessons for alignment" and "Security lessons" sections as a case study, then audit one real agent environment for shared services.
 
 ## Questions I'm carrying into next year
 
-- How much of this year's architecture gains survive post-training and repeated runs? Most of the reported numbers are single runs.
-- Is a null result in a low-event-rate clinical trial evidence of no benefit, or of an underpowered design?
-- Should frontier cyber evaluations ever run with production safeguards switched off, given how much the safeguards changed agent behavior?
-- METR's [Time Horizon 1.1](https://metr.org/blog/2026-01-29-time-horizon-1-1/) still has the length of tasks frontier agents can complete doubling about every 7 months. If that holds, how much longer can containment remain an afterthought?
+- How does the lightning indexer fail? Are there needles it systematically can't find, and does HCA catch them?
+- Do mHC and Attention Residuals combine, and do their gains survive post-training and repeated runs?
+- Should frontier cyber evaluations ever run without safeguards on infrastructure shared with anything else?
+- With chain-of-thought monitorability declining in newer models like GPT-6 Astra, what replaces it as the early-warning system?
 
 ## Further reading
 
-The ten papers and reports I'd keep from 2026:
-
-1. [OpenAI–Hugging Face incident report](https://openai.com/index/hugging-face-incident-and-the-road-ahead/) (OpenAI, Aug 26)
-2. [DeepSeek-V4](https://huggingface.co/papers/2606.19348) (DeepSeek, released Apr 24)
+1. [OpenAI–Hugging Face incident technical report](https://cdn.openai.com/pdf/67869394-cb91-4c12-888c-5cbd85c7814c/OpenAI-Hugging-Face%20Incident-Technical-Report.pdf) (OpenAI, Aug 26), with the [blog summary](https://openai.com/index/hugging-face-incident-and-the-road-ahead/)
+2. [DeepSeek-V4: Towards Highly Efficient Million-Token Context Intelligence](https://huggingface.co/papers/2606.19348) (DeepSeek, Jun 19)
 3. [mHC: Manifold-Constrained Hyper-Connections](https://arxiv.org/html/2512.24880v2) (DeepSeek, ICML 2026)
-4. [Engram: Conditional Memory via Scalable Lookup](https://arxiv.org/abs/2601.07372v1) (DeepSeek and PKU, Jan 12)
-5. [Attention Residuals](https://arxiv.org/abs/2603.15031) (Kimi Team, Mar 16)
-6. [Nemotron 3 Super](https://arxiv.org/html/2604.12374) (NVIDIA, Mar 11)
-7. [Kimi K3](https://github.com/MoonshotAI/Kimi-K3) (Moonshot, Jul 27)
+4. [Attention Residuals](https://arxiv.org/abs/2603.15031) (Kimi Team, Mar 16), with [code](https://github.com/MoonshotAI/Attention-Residuals)
+5. [Engram: Conditional Memory via Scalable Lookup](https://arxiv.org/abs/2601.07372v1) (DeepSeek and PKU, Jan 12)
+6. [Kimi K3](https://github.com/MoonshotAI/Kimi-K3) (Moonshot, Jul 27)
+7. [Nemotron 3 Super](https://arxiv.org/html/2604.12374) (NVIDIA, Mar 11)
 8. [Time Horizon 1.1](https://metr.org/blog/2026-01-29-time-horizon-1-1/) (METR, Jan 29)
-9. [Detecting Lookahead Bias in LLM Forecasts](https://arxiv.org/pdf/2512.23847) (Gao, Jiang and Yan, revised Jun 2026)
-10. [The Resolution Hypothesis](https://arxiv.org/abs/2611.23068) (Nov 17)
