@@ -102,6 +102,7 @@ export const POST_TYPE_KEYS = Object.keys(POST_TYPES) as [PostType, ...PostType[
 
 /** Top navigation. Pages with no content yet hide themselves. */
 export const NAV = [
-  { href: '/about/', label: 'About Me' },
-  { href: '/writing/', label: 'Articles' },
+{ href: '/writing/', label: 'Articles' },
+  { href: '/about/', label: 'About Me' }
+  
 ] as const;
